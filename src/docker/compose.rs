@@ -23,8 +23,8 @@ impl ComposeProject {
     }
 
     pub fn command(&self) -> Command {
-        let mut cmd = self.runtime.command();
-        cmd.arg("compose").current_dir(&self.dir);
+        let mut cmd = self.runtime.compose_command();
+        cmd.current_dir(&self.dir);
         cmd
     }
 

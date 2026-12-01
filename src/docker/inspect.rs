@@ -1,6 +1,6 @@
 use crate::config::Runtime;
 
-const PROJECT_TEMPLATE: &str = "{{index .Config.Labels \"com.docker.compose.project\"}}";
+const PROJECT_TEMPLATE: &str = "{{or (index .Config.Labels \"com.docker.compose.project\") (index .Config.Labels \"io.podman.compose.project\")}}";
 const RUNTIME_TEMPLATE: &str = concat!(
     "{{range $k, $v := .NetworkSettings.Networks}}",
     "{{$k}}={{$v.IPAddress}} {{end}}\t",
@@ -34,24 +34,33 @@ pub fn runtime_details(runtime: Runtime, container_name: &str) -> ContainerRunti
 }
 
 pub fn project_containers(runtime: Runtime, project: &str) -> Vec<String> {
-    let output = runtime
-        .command()
-        .arg("ps")
-        .arg("--filter")
-        .arg(format!("label=com.docker.compose.project={project}"))
-        .arg("--format")
-        .arg("{{.Names}}")
-        .output();
+    let mut names = Vec::new();
+    for label in ["com.docker.compose.project", "io.podman.compose.project"] {
+        let output = runtime
+            .command()
+            .arg("ps")
+            .arg("-a")
+            .arg("--filter")
+            .arg(format!("label={label}={project}"))
+            .arg("--format")
+            .arg("{{.Names}}")
+            .output();
 
-    match output {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(ToOwned::to_owned)
-            .collect(),
-        _ => Vec::new(),
+        if let Ok(out) = output {
+            if out.status.success() {
+                names.extend(
+                    String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(ToOwned::to_owned),
+                );
+            }
+        }
     }
+    names.sort();
+    names.dedup();
+    names
 }
 
 fn inspect_value(runtime: Runtime, container_name: &str, template: &str) -> Option<String> {

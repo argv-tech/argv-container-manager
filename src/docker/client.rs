@@ -25,13 +25,7 @@ impl DockerClient {
     }
 
     pub fn compose_cli_ok(runtime: Runtime) -> bool {
-        runtime
-            .command()
-            .arg("compose")
-            .arg("version")
-            .output()
-            .map(|out| out.status.success())
-            .unwrap_or(false)
+        runtime.compose_available()
     }
 
     pub fn image_exists(runtime: Runtime, image: &str) -> bool {
@@ -49,29 +43,19 @@ impl DockerClient {
         match runtime
             .command()
             .arg("ps")
-            .arg("--filter")
-            .arg(format!("label=com.docker.compose.project={}", project))
+            .arg("-a")
             .arg("--format")
-            .arg("{{.Names}}\t{{.Status}}")
+            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"io.podman.compose.project\"}}")
             .output()
         {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout);
-                if stdout.trim().is_empty() {
-                    Status::Stopped
-                } else {
-                    let has_running = stdout.lines().any(|line| {
-                        line.split('\t')
-                            .nth(1)
-                            .map(|status| status.starts_with("Up"))
-                            .unwrap_or(false)
-                    });
-                    if has_running {
-                        Status::Running
-                    } else {
-                        Status::Stopped
-                    }
-                }
+                let has_running = stdout.lines().any(|line| {
+                    let mut fields = line.split('\t');
+                    let status = fields.next().unwrap_or_default();
+                    status.starts_with("Up") && fields.any(|label| label == project)
+                });
+                if has_running { Status::Running } else { Status::Stopped }
             }
             Err(_) => Status::Error,
         }
@@ -102,14 +86,21 @@ impl DockerClient {
             .arg("ps")
             .arg("-a")
             .arg("--format")
-            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}")
+            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"io.podman.compose.project\"}}")
             .output();
 
         match cmd {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 for line in stdout.lines() {
-                    apply_batch_status_line(&mut statuses, line);
+                    for project in line.split('\t').skip(1) {
+                        let status_line = format!(
+                            "{}\t{}",
+                            line.split('\t').next().unwrap_or_default(),
+                            project
+                        );
+                        apply_batch_status_line(&mut statuses, &status_line);
+                    }
                 }
             }
             Err(_) => {

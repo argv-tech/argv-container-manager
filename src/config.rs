@@ -20,8 +20,60 @@ impl Runtime {
         }
     }
 
+    pub fn compose_project_label(self) -> &'static str {
+        match self {
+            Self::Docker => "com.docker.compose.project",
+            Self::Podman => "io.podman.compose.project",
+        }
+    }
+
     pub fn command(self) -> std::process::Command {
         std::process::Command::new(self.name())
+    }
+
+    pub fn compose_command(self) -> std::process::Command {
+        if self == Self::Podman {
+            let mut podman_compose = std::process::Command::new("podman-compose");
+            if podman_compose
+                .arg("--version")
+                .output()
+                .is_ok_and(|output| output.status.success())
+            {
+                return std::process::Command::new("podman-compose");
+            }
+
+            let mut command = self.command();
+            command.arg("compose");
+            return command;
+        }
+
+        let mut command = self.command();
+        command.arg("compose");
+        command
+    }
+
+    pub fn compose_available(self) -> bool {
+        if self == Self::Podman {
+            let mut podman_compose = std::process::Command::new("podman-compose");
+            if podman_compose
+                .arg("--version")
+                .output()
+                .is_ok_and(|output| output.status.success())
+            {
+                return true;
+            }
+
+            let mut command = self.command();
+            command.arg("compose").arg("version");
+            if command.output().is_ok_and(|output| output.status.success()) {
+                return true;
+            }
+            return false;
+        }
+
+        let mut command = self.command();
+        command.arg("compose").arg("version");
+        command.output().is_ok_and(|output| output.status.success())
     }
 
     pub fn daemon_service_active(self) -> bool {

@@ -1,8 +1,7 @@
 ---
 services:
   pgvector:
-    image: pgvector/pgvector:pg18
-    container_name: postgres
+    image: docker.io/pgvector/pgvector:pg18
     environment:
       POSTGRES_USER: root
       POSTGRES_PASSWORD: root
@@ -13,8 +12,7 @@ services:
       - "5432:5432"
 
   pgvector_adminer:
-    image: adminer
-    container_name: adminer
+    image: docker.io/library/adminer
     depends_on:
       - pgvector
     ports:
