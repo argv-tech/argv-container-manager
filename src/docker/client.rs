@@ -1,38 +1,36 @@
 use std::collections::HashMap;
-use std::process::Command;
 
+use crate::config::Runtime;
 use crate::status::Status;
 
 pub struct DockerClient;
 
 impl DockerClient {
-    pub fn docker_info_ok() -> bool {
-        Command::new("docker")
+    pub fn docker_info_ok(runtime: Runtime) -> bool {
+        runtime
+            .command()
             .arg("info")
             .output()
             .map(|out| out.status.success())
             .unwrap_or(false)
     }
 
-    pub fn docker_cli_ok() -> bool {
-        Command::new("docker")
+    pub fn docker_cli_ok(runtime: Runtime) -> bool {
+        runtime
+            .command()
             .arg("--version")
             .output()
             .map(|out| out.status.success())
             .unwrap_or(false)
     }
 
-    pub fn compose_cli_ok() -> bool {
-        Command::new("docker")
-            .arg("compose")
-            .arg("version")
-            .output()
-            .map(|out| out.status.success())
-            .unwrap_or(false)
+    pub fn compose_cli_ok(runtime: Runtime) -> bool {
+        runtime.compose_available()
     }
 
-    pub fn image_exists(image: &str) -> bool {
-        Command::new("docker")
+    pub fn image_exists(runtime: Runtime, image: &str) -> bool {
+        runtime
+            .command()
             .arg("image")
             .arg("inspect")
             .arg(image)
@@ -41,38 +39,30 @@ impl DockerClient {
             .unwrap_or(false)
     }
 
-    pub fn get_status(project: &str) -> Status {
-        match Command::new("docker")
+    pub fn get_status(runtime: Runtime, project: &str) -> Status {
+        match runtime
+            .command()
             .arg("ps")
-            .arg("--filter")
-            .arg(format!("label=com.docker.compose.project={}", project))
+            .arg("-a")
             .arg("--format")
-            .arg("{{.Names}}\t{{.Status}}")
+            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"io.podman.compose.project\"}}")
             .output()
         {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout);
-                if stdout.trim().is_empty() {
-                    Status::Stopped
-                } else {
-                    let has_running = stdout.lines().any(|line| {
-                        line.split('\t')
-                            .nth(1)
-                            .map(|status| status.starts_with("Up"))
-                            .unwrap_or(false)
-                    });
-                    if has_running {
-                        Status::Running
-                    } else {
-                        Status::Stopped
-                    }
-                }
+                let has_running = stdout.lines().any(|line| {
+                    let mut fields = line.split('\t');
+                    let status = fields.next().unwrap_or_default();
+                    status.starts_with("Up") && fields.any(|label| label == project)
+                });
+                if has_running { Status::Running } else { Status::Stopped }
             }
             Err(_) => Status::Error,
         }
     }
 
     pub fn get_batch_statuses<'a>(
+        runtime: Runtime,
         service_names: impl IntoIterator<Item = &'a str>,
     ) -> HashMap<String, Status> {
         let mut statuses: HashMap<String, Status> = service_names
@@ -91,18 +81,26 @@ impl DockerClient {
             return statuses;
         }
 
-        let cmd = Command::new("docker")
+        let cmd = runtime
+            .command()
             .arg("ps")
             .arg("-a")
             .arg("--format")
-            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}")
+            .arg("{{.Status}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"io.podman.compose.project\"}}")
             .output();
 
         match cmd {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 for line in stdout.lines() {
-                    apply_batch_status_line(&mut statuses, line);
+                    for project in line.split('\t').skip(1) {
+                        let status_line = format!(
+                            "{}\t{}",
+                            line.split('\t').next().unwrap_or_default(),
+                            project
+                        );
+                        apply_batch_status_line(&mut statuses, &status_line);
+                    }
                 }
             }
             Err(_) => {

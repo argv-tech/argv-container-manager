@@ -1,6 +1,6 @@
-use std::process::Command;
+use crate::config::Runtime;
 
-const PROJECT_TEMPLATE: &str = "{{index .Config.Labels \"com.docker.compose.project\"}}";
+const PROJECT_TEMPLATE: &str = "{{or (index .Config.Labels \"com.docker.compose.project\") (index .Config.Labels \"io.podman.compose.project\")}}";
 const RUNTIME_TEMPLATE: &str = concat!(
     "{{range $k, $v := .NetworkSettings.Networks}}",
     "{{$k}}={{$v.IPAddress}} {{end}}\t",
@@ -23,38 +23,49 @@ impl Default for ContainerRuntimeDetails {
     }
 }
 
-pub fn project_name(container_name: &str) -> Option<String> {
-    inspect_value(container_name, PROJECT_TEMPLATE)
+pub fn project_name(runtime: Runtime, container_name: &str) -> Option<String> {
+    inspect_value(runtime, container_name, PROJECT_TEMPLATE)
 }
 
-pub fn runtime_details(container_name: &str) -> ContainerRuntimeDetails {
-    inspect_value(container_name, RUNTIME_TEMPLATE)
+pub fn runtime_details(runtime: Runtime, container_name: &str) -> ContainerRuntimeDetails {
+    inspect_value(runtime, container_name, RUNTIME_TEMPLATE)
         .map(|value| parse_runtime_details(&value))
         .unwrap_or_default()
 }
 
-pub fn project_containers(project: &str) -> Vec<String> {
-    let output = Command::new("docker")
-        .arg("ps")
-        .arg("--filter")
-        .arg(format!("label=com.docker.compose.project={project}"))
-        .arg("--format")
-        .arg("{{.Names}}")
-        .output();
+pub fn project_containers(runtime: Runtime, project: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    for label in ["com.docker.compose.project", "io.podman.compose.project"] {
+        let output = runtime
+            .command()
+            .arg("ps")
+            .arg("-a")
+            .arg("--filter")
+            .arg(format!("label={label}={project}"))
+            .arg("--format")
+            .arg("{{.Names}}")
+            .output();
 
-    match output {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(ToOwned::to_owned)
-            .collect(),
-        _ => Vec::new(),
+        if let Ok(out) = output {
+            if out.status.success() {
+                names.extend(
+                    String::from_utf8_lossy(&out.stdout)
+                        .lines()
+                        .map(str::trim)
+                        .filter(|line| !line.is_empty())
+                        .map(ToOwned::to_owned),
+                );
+            }
+        }
     }
+    names.sort();
+    names.dedup();
+    names
 }
 
-fn inspect_value(container_name: &str, template: &str) -> Option<String> {
-    let output = Command::new("docker")
+fn inspect_value(runtime: Runtime, container_name: &str, template: &str) -> Option<String> {
+    let output = runtime
+        .command()
         .arg("inspect")
         .arg("--format")
         .arg(template)

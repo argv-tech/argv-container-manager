@@ -1,8 +1,7 @@
 ---
 services:
   phpmyadmin:
-    image: phpmyadmin/phpmyadmin
-    container_name: standalone_phpmyadmin
+    image: docker.io/phpmyadmin/phpmyadmin
     environment:
       PMA_ARBITRARY: 1
       MEMORY_LIMIT: 512M

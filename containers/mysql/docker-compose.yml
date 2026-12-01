@@ -1,8 +1,7 @@
 ---
 services:
   mysql:
-    image: mysql
-    container_name: mysql
+    image: docker.io/library/mysql
     environment:
       MYSQL_ROOT_PASSWORD: root
     ports:
@@ -10,8 +9,7 @@ services:
     volumes:
       - ./db:/var/lib/mysql
   phpmyadmin:
-    image: phpmyadmin/phpmyadmin
-    container_name: phpmyadmin_mysql
+    image: docker.io/phpmyadmin/phpmyadmin
     links:
       - mysql
     environment:
