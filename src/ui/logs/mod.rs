@@ -183,6 +183,9 @@ mod tests {
             event_listener_handle: None,
             toast_tick_accumulator: 0,
             logs_render_cache: Default::default(),
+            runtime: Default::default(),
+            settings: Default::default(),
+            settings_mode: false,
             keybinds: Keybinds {
                 app: AppKeys {
                     quit: "q".to_string(),

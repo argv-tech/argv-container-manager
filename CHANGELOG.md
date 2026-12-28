@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.4.0] - 2026-12-28
+
+### 🚀 Features
+
+- Pgvector
+- Add runtime settings and configuration
+
+### 🐛 Bug Fixes
+
+- Pgvector
+- Preserve content on short terminals
+- Compact controls on narrow terminals
+- Support Podman Compose projects
+- Remove unused futures dependency and update log UI test setup
+
 ## [0.3.0-1] - 2026-07-15
 
 ### 🐛 Bug Fixes
